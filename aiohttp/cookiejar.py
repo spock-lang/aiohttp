@@ -307,6 +307,7 @@ class CookieJar(AbstractCookieJar):
             self._delete_cookies(to_del)
 
     def clear_domain(self, domain: str) -> None:
+        domain = domain.lower()
         self.clear(lambda x: self._is_domain_match(domain, x["domain"]))
 
     def __iter__(self) -> "Iterator[Morsel[str]]":
@@ -505,9 +506,12 @@ class CookieJar(AbstractCookieJar):
                 domain = ""
                 del cookie["domain"]
 
-            if domain and domain[0] == ".":
-                # Remove leading dot
-                domain = domain[1:]
+            if domain:
+                if domain[0] == ".":
+                    # Remove leading dot
+                    domain = domain[1:]
+                # RFC 6265 §5.2.3: domain attribute must be lowercased.
+                domain = domain.lower()
                 cookie["domain"] = domain
 
             if domain and hostname and not self._is_domain_match(domain, hostname):
