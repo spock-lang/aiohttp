@@ -532,10 +532,42 @@ class BodyPartReader:
         assert self._prev_chunk is not None
         window = self._prev_chunk + chunk
         sub = b"\r\n" + self._boundary
-        if first_chunk:
-            idx = window.find(sub)
-        else:
-            idx = window.find(sub, max(0, len(self._prev_chunk) - len(sub)))
+        search_pos = 0 if first_chunk else max(0, len(self._prev_chunk) - len(sub))
+        idx = -1
+        while True:
+            cand = window.find(sub, search_pos)
+            if cand < 0:
+                break
+            end = cand + len(sub)
+            while True:
+                pos = end
+                if window[pos : pos + 2] == b"--":
+                    pos += 2
+                elif window[pos:] == b"-" and not self._content.at_eof():
+                    extra = await self._content.read(size)
+                    if not extra:
+                        break
+                    chunk += extra
+                    window = self._prev_chunk + chunk
+                    continue
+                while pos < len(window) and window[pos] in (0x20, 0x09):
+                    pos += 1
+                if pos == len(window) or window[pos:] == b"\r":
+                    if not self._content.at_eof():
+                        extra = await self._content.read(size)
+                        if extra:
+                            chunk += extra
+                            window = self._prev_chunk + chunk
+                            continue
+                    if pos == len(window):
+                        idx = cand
+                    break
+                if window[pos : pos + 2] == b"\r\n" or window[pos : pos + 1] == b"\n":
+                    idx = cand
+                break
+            if idx >= 0:
+                break
+            search_pos = cand + 1
         if idx >= 0:
             # pushing boundary back to content
             with warnings.catch_warnings():
@@ -545,6 +577,11 @@ class BodyPartReader:
             chunk = window[len(self._prev_chunk) : idx]
             if not chunk:
                 self._at_eof = True
+        elif len(chunk) > size:
+            with warnings.catch_warnings():
+                warnings.filterwarnings("ignore", category=DeprecationWarning)
+                self._content.unread_data(chunk[size:])
+            chunk = chunk[:size]
         result = self._prev_chunk[2 if first_chunk else 0 :]  # Strip initial CRLF
         self._prev_chunk = chunk
         return result
